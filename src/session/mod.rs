@@ -153,7 +153,14 @@ pub fn create_session(
     let effective_base = base_branch.unwrap_or(&project.default_branch);
 
     // 1. Create the worktree from the effective base branch
-    let worktree_path = create_worktree(repo_path, &project.name, branch_name, effective_base)?;
+    let worktree_base = config::worktree_base_dir()?;
+    let worktree_path = create_worktree(
+        repo_path,
+        &worktree_base,
+        &project.name,
+        branch_name,
+        effective_base,
+    )?;
     guard.worktree_path = Some(worktree_path.clone());
 
     // 2. Copy IDE run configurations so IntelliJ/etc. work in worktrees
@@ -299,27 +306,36 @@ pub fn teardown_session(store: &Store, session_id: &str) -> Result<()> {
 /// If the local branch already exists, falls back to checking it out directly.
 fn create_worktree(
     repo_path: &Path,
+    worktree_base: &Path,
     project_name: &str,
     branch_name: &str,
     default_branch: &str,
 ) -> Result<PathBuf> {
-    let worktree_base = config::worktree_base_dir()?;
     let worktree_path = worktree_base.join(project_name).join(branch_name);
 
     if let Some(parent) = worktree_path.parent() {
         fs::create_dir_all(parent)?;
     }
 
-    let repo_str = repo_path
-        .to_str()
-        .context("repo path contains invalid UTF-8")?;
     let wt_str = worktree_path
         .to_str()
         .context("worktree path contains invalid UTF-8")?;
 
+    // Helper: build a git command anchored to repo_path. Clears inherited git
+    // env vars (GIT_DIR, GIT_INDEX_FILE, GIT_WORK_TREE) so the command targets
+    // the repo at repo_path, not a parent process's repo (e.g. during hooks).
+    let git = |args: &[&str]| -> Command {
+        let mut cmd = Command::new("git");
+        cmd.current_dir(repo_path)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_INDEX_FILE")
+            .env_remove("GIT_WORK_TREE")
+            .args(args);
+        cmd
+    };
+
     // Fetch the base branch from origin
-    let fetch_output = Command::new("git")
-        .args(["-C", repo_str, "fetch", "origin", default_branch])
+    let fetch_output = git(&["fetch", "origin", default_branch])
         .output()
         .context("failed to run git fetch origin")?;
 
@@ -331,15 +347,13 @@ fn create_worktree(
     }
 
     // Check if the branch already exists on origin
-    let _ = Command::new("git")
-        .args(["-C", repo_str, "fetch", "origin", branch_name])
+    let _ = git(&["fetch", "origin", branch_name])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status();
 
     let remote_branch_ref = format!("origin/{branch_name}");
-    let has_remote = Command::new("git")
-        .args(["-C", repo_str, "rev-parse", "--verify", &remote_branch_ref])
+    let has_remote = git(&["rev-parse", "--verify", &remote_branch_ref])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
@@ -347,25 +361,21 @@ fn create_worktree(
 
     if has_remote {
         // Branch exists on origin — create worktree tracking the remote branch
-        let output = Command::new("git")
-            .args([
-                "-C",
-                repo_str,
-                "worktree",
-                "add",
-                "--track",
-                "-b",
-                branch_name,
-                wt_str,
-                &remote_branch_ref,
-            ])
-            .output()
-            .context("failed to run git worktree add")?;
+        let output = git(&[
+            "worktree",
+            "add",
+            "--track",
+            "-b",
+            branch_name,
+            wt_str,
+            &remote_branch_ref,
+        ])
+        .output()
+        .context("failed to run git worktree add")?;
 
         if !output.status.success() {
-            // Local branch might already exist — try checking it out directly
-            let output = Command::new("git")
-                .args(["-C", repo_str, "worktree", "add", wt_str, branch_name])
+            // Local branch might already exist — check it out directly
+            let output = git(&["worktree", "add", wt_str, branch_name])
                 .output()
                 .context("failed to run git worktree add")?;
 
@@ -375,28 +385,37 @@ fn create_worktree(
                     String::from_utf8_lossy(&output.stderr)
                 );
             }
+
+            // Fix tracking: the local branch may have been created tracking
+            // origin/main (or no upstream). Set it to track origin/<branch_name>.
+            let _ = Command::new("git")
+                .current_dir(wt_str)
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_INDEX_FILE")
+                .env_remove("GIT_WORK_TREE")
+                .args(["branch", "--set-upstream-to", &remote_branch_ref])
+                .output();
         }
     } else {
-        // No remote branch — create new branch from origin/<default_branch>
+        // No remote branch — create new branch from origin/<default_branch>.
+        // Use --no-track so the branch does NOT track origin/main (which would
+        // cause `git push` to target main and pollute PR diffs).
         let origin_ref = format!("origin/{default_branch}");
-        let output = Command::new("git")
-            .args([
-                "-C",
-                repo_str,
-                "worktree",
-                "add",
-                "-b",
-                branch_name,
-                wt_str,
-                &origin_ref,
-            ])
-            .output()
-            .context("failed to run git worktree add")?;
+        let output = git(&[
+            "worktree",
+            "add",
+            "--no-track",
+            "-b",
+            branch_name,
+            wt_str,
+            &origin_ref,
+        ])
+        .output()
+        .context("failed to run git worktree add")?;
 
         if !output.status.success() {
             // Branch might already exist locally — try checking it out directly
-            let output = Command::new("git")
-                .args(["-C", repo_str, "worktree", "add", wt_str, branch_name])
+            let output = git(&["worktree", "add", wt_str, branch_name])
                 .output()
                 .context("failed to run git worktree add")?;
 
@@ -406,6 +425,15 @@ fn create_worktree(
                     String::from_utf8_lossy(&output.stderr)
                 );
             }
+
+            // Ensure no stale tracking to main remains from a previous creation
+            let _ = Command::new("git")
+                .current_dir(wt_str)
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_INDEX_FILE")
+                .env_remove("GIT_WORK_TREE")
+                .args(["branch", "--unset-upstream"])
+                .output();
         }
     }
 
@@ -1232,13 +1260,47 @@ mod tests {
 
     // ── create_worktree ──
 
+    /// Run a git command in the given directory. Clears inherited git env vars
+    /// to prevent interference from pre-commit hooks.
+    fn test_git(dir: &Path, args: &[&str]) {
+        let status = Command::new("git")
+            .current_dir(dir)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_INDEX_FILE")
+            .env_remove("GIT_WORK_TREE")
+            .args(args)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?} failed in {dir:?}");
+    }
+
+    /// Query the upstream tracking ref for a worktree path.
+    fn get_upstream(wt_path: &Path) -> Option<String> {
+        let output = Command::new("git")
+            .current_dir(wt_path)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_INDEX_FILE")
+            .env_remove("GIT_WORK_TREE")
+            .args(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])
+            .output()
+            .unwrap();
+        output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
+    }
+
     /// Set up a test git repo with a bare "origin" remote.
-    /// Returns (`repo_dir`, `origin_dir`) as temp directories.
     fn setup_test_repo() -> (tempfile::TempDir, tempfile::TempDir) {
         let origin = tempfile::tempdir().unwrap();
         Command::new("git")
-            .args(["init", "--bare"])
+            .args(["init", "--bare", "--initial-branch=main"])
             .arg(origin.path())
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_INDEX_FILE")
+            .env_remove("GIT_WORK_TREE")
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status()
@@ -1249,154 +1311,105 @@ mod tests {
             .args(["clone"])
             .arg(origin.path())
             .arg(repo.path())
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_INDEX_FILE")
+            .env_remove("GIT_WORK_TREE")
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status()
             .unwrap();
 
-        // Create an initial commit on main so origin/main exists
         fs::write(repo.path().join("README.md"), "init").unwrap();
-        Command::new("git")
-            .args(["-C", repo.path().to_str().unwrap(), "add", "."])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .unwrap();
-        Command::new("git")
-            .args([
-                "-C",
-                repo.path().to_str().unwrap(),
-                "commit",
-                "-m",
-                "initial",
-            ])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .unwrap();
-        Command::new("git")
-            .args([
-                "-C",
-                repo.path().to_str().unwrap(),
-                "push",
-                "origin",
-                "main",
-            ])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .unwrap();
+        test_git(repo.path(), &["add", "."]);
+        test_git(repo.path(), &["commit", "-m", "initial"]);
+        test_git(repo.path(), &["push", "origin", "main"]);
 
         (repo, origin)
     }
 
     #[test]
     fn create_worktree_new_branch_from_default() {
+        let wt_base = tempfile::tempdir().unwrap();
         let (repo, _origin) = setup_test_repo();
 
-        let result = create_worktree(repo.path(), "test-project", "task/new-feature", "main");
-        if let Ok(wt_path) = &result {
-            // New branches from origin/main should not have upstream tracking set
-            let upstream = Command::new("git")
-                .args([
-                    "-C",
-                    wt_path.to_str().unwrap(),
-                    "rev-parse",
-                    "--abbrev-ref",
-                    "--symbolic-full-name",
-                    "@{u}",
-                ])
-                .output();
-            if let Ok(out) = upstream {
-                assert!(
-                    !out.status.success(),
-                    "new branch should not track a remote"
-                );
-            }
-            let _ = remove_worktree(repo.path(), wt_path);
-        }
+        let wt_path = create_worktree(
+            repo.path(),
+            wt_base.path(),
+            "proj",
+            "task/new-feature",
+            "main",
+        )
+        .expect("worktree creation");
+        assert!(
+            get_upstream(&wt_path).is_none(),
+            "new branch should not track a remote"
+        );
+        let _ = remove_worktree(repo.path(), &wt_path);
     }
 
     #[test]
     fn create_worktree_tracks_existing_remote_branch() {
+        let wt_base = tempfile::tempdir().unwrap();
         let (repo, _origin) = setup_test_repo();
-        let repo_str = repo.path().to_str().unwrap();
+        let branch = "task/existing-work";
 
-        // Create a branch on origin with extra content
-        Command::new("git")
-            .args(["-C", repo_str, "checkout", "-b", "task/existing-work"])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .unwrap();
+        test_git(repo.path(), &["checkout", "-b", branch]);
         fs::write(repo.path().join("work.txt"), "remote work").unwrap();
-        Command::new("git")
-            .args(["-C", repo_str, "add", "."])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .unwrap();
-        Command::new("git")
-            .args(["-C", repo_str, "commit", "-m", "work on branch"])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .unwrap();
-        Command::new("git")
-            .args(["-C", repo_str, "push", "origin", "task/existing-work"])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .unwrap();
+        test_git(repo.path(), &["add", "."]);
+        test_git(repo.path(), &["commit", "-m", "work on branch"]);
+        test_git(repo.path(), &["push", "origin", branch]);
+        test_git(repo.path(), &["checkout", "main"]);
+        test_git(repo.path(), &["branch", "-D", branch]);
 
-        // Switch back to main and delete the local branch
-        Command::new("git")
-            .args(["-C", repo_str, "checkout", "main"])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .unwrap();
-        Command::new("git")
-            .args(["-C", repo_str, "branch", "-D", "task/existing-work"])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .unwrap();
+        let wt_path = create_worktree(repo.path(), wt_base.path(), "proj", branch, "main")
+            .expect("worktree creation");
+        assert!(
+            wt_path.join("work.txt").exists(),
+            "worktree should contain files from the remote branch, not from main"
+        );
+        assert_eq!(
+            fs::read_to_string(wt_path.join("work.txt")).unwrap(),
+            "remote work"
+        );
+        assert_eq!(
+            get_upstream(&wt_path).as_deref(),
+            Some("origin/task/existing-work"),
+        );
+        let _ = remove_worktree(repo.path(), &wt_path);
+    }
 
-        // Now create_worktree should detect origin/task/existing-work and track it
-        let result = create_worktree(repo.path(), "test-project", "task/existing-work", "main");
-        if let Ok(wt_path) = &result {
-            // Verify the worktree has the file from the remote branch
-            assert!(
-                wt_path.join("work.txt").exists(),
-                "worktree should contain files from the remote branch, not from main"
-            );
-            assert_eq!(
-                fs::read_to_string(wt_path.join("work.txt")).unwrap(),
-                "remote work"
-            );
+    #[test]
+    fn create_worktree_fallback_fixes_stale_main_tracking() {
+        let wt_base = tempfile::tempdir().unwrap();
+        let (repo, _origin) = setup_test_repo();
+        let branch = "task/stale-track";
 
-            // Verify the branch tracks origin/task/existing-work
-            let upstream = Command::new("git")
-                .args([
-                    "-C",
-                    wt_path.to_str().unwrap(),
-                    "rev-parse",
-                    "--abbrev-ref",
-                    "--symbolic-full-name",
-                    "@{u}",
-                ])
-                .output()
-                .unwrap();
-            assert!(upstream.status.success(), "branch should track the remote");
-            let upstream_name = String::from_utf8_lossy(&upstream.stdout);
-            assert_eq!(
-                upstream_name.trim(),
-                "origin/task/existing-work",
-                "branch should track origin/task/existing-work"
-            );
+        test_git(repo.path(), &["branch", branch, "origin/main"]);
+        test_git(repo.path(), &["push", "origin", branch]);
 
-            let _ = remove_worktree(repo.path(), wt_path);
-        }
+        let wt_path = create_worktree(repo.path(), wt_base.path(), "proj", branch, "main")
+            .expect("worktree creation");
+        assert_eq!(
+            get_upstream(&wt_path).as_deref(),
+            Some("origin/task/stale-track"),
+        );
+        let _ = remove_worktree(repo.path(), &wt_path);
+    }
+
+    #[test]
+    fn create_worktree_no_remote_fallback_clears_main_tracking() {
+        let wt_base = tempfile::tempdir().unwrap();
+        let (repo, _origin) = setup_test_repo();
+        let branch = "task/local-only";
+
+        test_git(repo.path(), &["branch", "--track", branch, "origin/main"]);
+
+        let wt_path = create_worktree(repo.path(), wt_base.path(), "proj", branch, "main")
+            .expect("worktree creation");
+        assert!(
+            get_upstream(&wt_path).is_none(),
+            "branch should not track any remote after fallback"
+        );
+        let _ = remove_worktree(repo.path(), &wt_path);
     }
 }
