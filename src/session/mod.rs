@@ -1319,6 +1319,8 @@ mod tests {
             .status()
             .unwrap();
 
+        test_git(repo.path(), &["config", "user.email", "test@test.com"]);
+        test_git(repo.path(), &["config", "user.name", "Test"]);
         fs::write(repo.path().join("README.md"), "init").unwrap();
         test_git(repo.path(), &["add", "."]);
         test_git(repo.path(), &["commit", "-m", "initial"]);
