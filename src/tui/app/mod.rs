@@ -161,6 +161,8 @@ enum PrPollResult {
         task_id: String,
         ci_status: crate::store::CiStatus,
     },
+    /// PR draft status changed — update the `is_draft` field.
+    DraftStatusChanged { task_id: String, is_draft: bool },
 }
 
 /// Result from a background git diff --stat check.
@@ -639,37 +641,60 @@ fn parse_git_diff_stat(worktree_path: &str, default_branch: &str) -> Option<(i64
     Some((files, added, removed))
 }
 
-fn check_pr_status(pr_url: &str) -> PrStatus {
+/// Result of checking a PR's status, including draft state.
+struct PrCheckResult {
+    status: PrStatus,
+    is_draft: bool,
+}
+
+fn check_pr_status(pr_url: &str) -> PrCheckResult {
     let Ok(output) = std::process::Command::new("gh")
         .args([
             "pr",
             "view",
             pr_url,
             "--json",
-            "state,mergeable,statusCheckRollup",
+            "state,mergeable,statusCheckRollup,isDraft",
         ])
         .output()
     else {
-        return PrStatus::Open;
+        return PrCheckResult {
+            status: PrStatus::Open,
+            is_draft: false,
+        };
     };
     if !output.status.success() {
-        return PrStatus::Open;
+        return PrCheckResult {
+            status: PrStatus::Open,
+            is_draft: false,
+        };
     }
     let raw = String::from_utf8_lossy(&output.stdout);
 
-    // Parse JSON: {"state":"OPEN","mergeable":"CONFLICTING","statusCheckRollup":[...]}
+    // Parse JSON: {"state":"OPEN","mergeable":"CONFLICTING","statusCheckRollup":[...],"isDraft":false}
     let Ok(json) = serde_json::from_str::<serde_json::Value>(raw.trim()) else {
-        return PrStatus::Open;
+        return PrCheckResult {
+            status: PrStatus::Open,
+            is_draft: false,
+        };
     };
+
+    let is_draft = json["isDraft"].as_bool().unwrap_or(false);
 
     let state = json["state"].as_str().unwrap_or("");
     if state.eq_ignore_ascii_case("MERGED") {
-        return PrStatus::Merged;
+        return PrCheckResult {
+            status: PrStatus::Merged,
+            is_draft,
+        };
     }
 
     let mergeable = json["mergeable"].as_str().unwrap_or("");
     if mergeable.eq_ignore_ascii_case("CONFLICTING") {
-        return PrStatus::Conflicting;
+        return PrCheckResult {
+            status: PrStatus::Conflicting,
+            is_draft,
+        };
     }
 
     // Check CI status from statusCheckRollup
@@ -682,7 +707,10 @@ fn check_pr_status(pr_url: &str) -> PrStatus {
             conclusion.eq_ignore_ascii_case("FAILURE") || conclusion.eq_ignore_ascii_case("ERROR")
         });
         if has_failure {
-            return PrStatus::CiFailed;
+            return PrCheckResult {
+                status: PrStatus::CiFailed,
+                is_draft,
+            };
         }
 
         // Check if all checks have completed (non-empty conclusion)
@@ -691,14 +719,20 @@ fn check_pr_status(pr_url: &str) -> PrStatus {
             !conclusion.is_empty()
         });
 
-        return if all_done {
-            PrStatus::CiPassed
-        } else {
-            PrStatus::CiRunning
+        return PrCheckResult {
+            status: if all_done {
+                PrStatus::CiPassed
+            } else {
+                PrStatus::CiRunning
+            },
+            is_draft,
         };
     }
 
-    PrStatus::Open
+    PrCheckResult {
+        status: PrStatus::Open,
+        is_draft,
+    }
 }
 
 /// Fetch usage from the Anthropic OAuth API and write to the shared cache file.

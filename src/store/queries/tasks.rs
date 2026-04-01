@@ -17,7 +17,7 @@ pub(super) const TASK_COLUMNS: &str = "\
     id, project_id, title, description, status, mode, session_id, \
     created_at, updated_at, started_at, completed_at, \
     input_tokens, output_tokens, sort_order, pr_url, \
-    branch, push_mode, ci_status, review_loop, base";
+    branch, push_mode, ci_status, review_loop, base, is_draft";
 
 impl Store {
     #[expect(
@@ -164,6 +164,7 @@ impl Store {
             branch: row.get(15)?,
             review_loop: row.get::<_, i64>(18).unwrap_or(0) != 0,
             base: row.get(19)?,
+            is_draft: row.get::<_, i64>(20).unwrap_or(0) != 0,
         })
     }
 
@@ -180,6 +181,14 @@ impl Store {
         self.conn.execute(
             "UPDATE tasks SET pr_url = ?1 WHERE id = ?2",
             params![pr_url, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_task_draft(&self, id: &str, is_draft: bool) -> Result<()> {
+        self.conn.execute(
+            "UPDATE tasks SET is_draft = ?1 WHERE id = ?2",
+            params![is_draft, id],
         )?;
         Ok(())
     }

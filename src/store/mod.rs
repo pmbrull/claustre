@@ -159,6 +159,12 @@ static MIGRATIONS: &[Migration] = &[
             ALTER TABLE projects ADD COLUMN is_git_linked INTEGER NOT NULL DEFAULT 1;
         ",
     },
+    Migration {
+        version: 9,
+        sql: "
+            ALTER TABLE tasks ADD COLUMN is_draft INTEGER NOT NULL DEFAULT 0;
+        ",
+    },
 ];
 
 pub struct Store {
@@ -417,6 +423,8 @@ mod tests {
             "ci_status",
             "review_loop",
             "base",
+            // Added by migration v9:
+            "is_draft",
         ];
         for col in &expected_task_columns {
             assert!(
@@ -533,9 +541,9 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        // tasks table should have 20 columns after all migrations
+        // tasks table should have 21 columns after all migrations
         assert_eq!(
-            col_count, 20,
+            col_count, 21,
             "tasks table column count changed — update TASK_COLUMNS and row_to_task"
         );
     }

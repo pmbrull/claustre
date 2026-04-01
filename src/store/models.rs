@@ -300,6 +300,7 @@ pub struct Task {
     pub push_mode: PushMode,
     pub ci_status: Option<CiStatus>,
     pub review_loop: bool,
+    pub is_draft: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

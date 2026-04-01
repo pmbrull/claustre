@@ -147,7 +147,15 @@ impl App {
             .into_iter()
             .filter_map(|t| {
                 let url = t.pr_url?;
-                Some((t.id, t.session_id, url, t.title, t.status, t.ci_status))
+                Some((
+                    t.id,
+                    t.session_id,
+                    url,
+                    t.title,
+                    t.status,
+                    t.ci_status,
+                    t.is_draft,
+                ))
             })
             .collect();
 
@@ -160,11 +168,21 @@ impl App {
         let tx = self.pr_poll_tx.clone();
 
         std::thread::spawn(move || {
-            for (task_id, session_id, pr_url, title, task_status, current_ci) in check_list {
-                let pr_status = check_pr_status(&pr_url);
+            for (task_id, session_id, pr_url, title, task_status, current_ci, current_draft) in
+                check_list
+            {
+                let pr_check = check_pr_status(&pr_url);
+
+                // Send draft status update if it changed
+                if pr_check.is_draft != current_draft {
+                    let _ = tx.send(PrPollResult::DraftStatusChanged {
+                        task_id: task_id.clone(),
+                        is_draft: pr_check.is_draft,
+                    });
+                }
 
                 // Derive CI status from the PR check result
-                let new_ci = match pr_status {
+                let new_ci = match pr_check.status {
                     PrStatus::CiRunning => Some(crate::store::CiStatus::Running),
                     PrStatus::CiPassed => Some(crate::store::CiStatus::Passed),
                     PrStatus::CiFailed => Some(crate::store::CiStatus::Failed),
@@ -187,7 +205,7 @@ impl App {
                 // working on fixes. Task status transitions only apply to
                 // in_review / conflict / ci_failed tasks.
                 if task_status != TaskStatus::Working {
-                    match pr_status {
+                    match pr_check.status {
                         PrStatus::Merged => {
                             let _ = tx.send(PrPollResult::Merged {
                                 task_id,
@@ -320,6 +338,9 @@ impl App {
                 PrPollResult::CiStatusChanged { task_id, ci_status } => {
                     self.store
                         .update_task_ci_status(&task_id, Some(ci_status))?;
+                }
+                PrPollResult::DraftStatusChanged { task_id, is_draft } => {
+                    self.store.update_task_draft(&task_id, is_draft)?;
                 }
             }
         }

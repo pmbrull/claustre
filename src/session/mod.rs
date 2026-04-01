@@ -663,9 +663,17 @@ fi
 # gh pr list would pick up PRs from unrelated sessions and cause cross-session spam)
 PR_URL=$(cd "$WORKTREE_ROOT" && gh pr view --json url --jq '.url' 2>/dev/null)
 
+IS_DRAFT_FLAG=""
 if [ -n "$PR_URL" ]; then
-    echo "$(date -u +%FT%TZ) stop sid=$SESSION_ID pr=$PR_URL usage='$USAGE_ARGS' csid=$CLAUDE_SID" >> "$LOG"
-    claustre session-update --session-id "$SESSION_ID" --pr-url "$PR_URL" $USAGE_ARGS $CSID_ARGS 2>> "$LOG"
+    IS_DRAFT=$(cd "$WORKTREE_ROOT" && gh pr view --json isDraft --jq '.isDraft' 2>/dev/null)
+    if [ "$IS_DRAFT" = "true" ]; then
+        IS_DRAFT_FLAG="--is-draft"
+    fi
+fi
+
+if [ -n "$PR_URL" ]; then
+    echo "$(date -u +%FT%TZ) stop sid=$SESSION_ID pr=$PR_URL draft=$IS_DRAFT usage='$USAGE_ARGS' csid=$CLAUDE_SID" >> "$LOG"
+    claustre session-update --session-id "$SESSION_ID" --pr-url "$PR_URL" $IS_DRAFT_FLAG $USAGE_ARGS $CSID_ARGS 2>> "$LOG"
 else
     echo "$(date -u +%FT%TZ) stop sid=$SESSION_ID no-pr usage='$USAGE_ARGS' csid=$CLAUDE_SID" >> "$LOG"
     claustre session-update --session-id "$SESSION_ID" $USAGE_ARGS $CSID_ARGS 2>> "$LOG"
