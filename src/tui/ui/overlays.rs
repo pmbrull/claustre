@@ -618,14 +618,19 @@ pub(super) fn draw_task_details_panel(frame: &mut Frame, app: &App) {
 
     // PR URL
     if let Some(ref url) = task.pr_url {
+        let (label, color) = if task.is_draft {
+            ("  PR (draft): ", theme.pr_draft)
+        } else {
+            ("  PR: ", theme.pr_link)
+        };
         lines.push(Line::from(vec![
             Span::styled(
-                "  PR: ",
+                label,
                 Style::default()
                     .fg(theme.text_secondary)
                     .add_modifier(Modifier::BOLD),
             ),
-            Span::styled(url.clone(), Style::default().fg(theme.pr_link)),
+            Span::styled(url.clone(), Style::default().fg(color)),
         ]));
     }
 

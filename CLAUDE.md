@@ -55,7 +55,7 @@ Task *──0..1 Session (assigned via session_id FK)
 ```
 
 - **Project** — a git repository registered in claustre. Has a `name` and `repo_path`.
-- **Task** — a unit of work belonging to a project. Has a `title`, `description`, `status`, `mode` (autonomous/supervised/exploration), and an optional `session_id` linking it to the session executing it. Tracks token usage (`input_tokens`, `output_tokens`) and timing (`started_at`, `completed_at`). Has a `push_mode` (pr/push) controlling delivery method, optional `ci_status` (running/passed/failed), optional `branch` name, and a `review_loop` flag. Tasks within a project are ordered by `sort_order`.
+- **Task** — a unit of work belonging to a project. Has a `title`, `description`, `status`, `mode` (autonomous/supervised/exploration), and an optional `session_id` linking it to the session executing it. Tracks token usage (`input_tokens`, `output_tokens`) and timing (`started_at`, `completed_at`). Has a `push_mode` (pr/push) controlling delivery method, optional `ci_status` (running/passed/failed), optional `branch` name, a `review_loop` flag, and an `is_draft` flag indicating if the PR is a draft. Tasks within a project are ordered by `sort_order`.
 - **Subtask** — an optional breakdown of a task into steps. When a task has subtasks, they are all included in the prompt as an ordered list (Claude works through them sequentially).
 - **Session** — a running Claude Code instance tied to a project. Maps 1:1 to a git worktree + embedded terminal tab. Tracks `claude_status` (idle/working/done/error), `status_message`, and git diff stats (`files_changed`, `lines_added`, `lines_removed`). A session is "active" while `closed_at IS NULL`.
 - **RateLimitState** — singleton row tracking usage percentages and rate limit windows. Updated by the TUI's OAuth API polling.
@@ -99,8 +99,8 @@ Tracks what Claude is doing right now, updated by the Stop hook:
 
 | Status | Meaning | Set by |
 |---|---|---|
-| `idle` | Claude is waiting for user input or no task assigned | DB default, Notification hook (`idle_prompt`) |
-| `working` | Claude is actively processing a task | `create_session()` on launch, `feed-next` on task start, `UserPromptSubmit` hook (via `--resumed`) |
+| `idle` | No working task assigned | DB default, Stop hook (only when no task is active) |
+| `working` | Claude is actively processing a task | `create_session()` on launch, `feed-next` on task start |
 | `interrupted` | Session was active but claustre restarted (session-host may still be running) | TUI on restart detection |
 | `paused` | Claude is waiting for user permission (tool approval) | TUI-only (detected from PTY screen, not persisted to DB) |
 | `waiting` | Claude asked a question and awaits user answer (`AskUserQuestion`) | TUI-only (detected from PTY screen, not persisted to DB) |
@@ -152,7 +152,7 @@ Claustre uses Claude Code's Stop hook and CLI subcommands instead of an MCP serv
 
 ### Hooks
 
-Each worktree gets four hooks registered in `.claude/settings.local.json` (not `.claude/settings.json` — see gotcha below). The `TaskCompleted` and `Stop` hooks source a shared `_claustre-common.sh` helper.
+Each worktree gets three hooks registered in `.claude/settings.local.json` (not `.claude/settings.json` — see gotcha below). The `TaskCompleted` and `Stop` hooks source a shared `_claustre-common.sh` helper.
 
 **`TaskCompleted` hook** (progress sync) — fires each time Claude marks an internal task as completed:
 1. Reads Claude's internal task progress from `~/.claude/tasks/<session_id>/` and writes `progress.json` to `~/.claustre/tmp/<session_id>/`
@@ -169,12 +169,7 @@ Each worktree gets four hooks registered in `.claude/settings.local.json` (not `
 2. Calls `claustre session-update --session-id <ID> --resumed`
 3. If the session has an `in_review` task, transitions it back to `working` and sets session to `Working`
 
-**`Notification` hook** (`idle_prompt` matcher) — fires when Claude Code detects the session is idle:
-1. Reads session ID from `.claustre_session_id`
-2. Calls `claustre session-update --session-id <ID> --set-idle`
-3. Forces the session to `Idle` so the TUI reflects that Claude is waiting for user input
-
-The `TaskCompleted` hook handles incremental progress sync so the TUI reflects task status changes immediately. Token extraction is deferred to the Stop hook to avoid redundant JSONL scans. The `Stop` hook acts as a final sweep — it's the only one that extracts token usage and detects PRs. The `UserPromptSubmit` hook provides instant resume detection when the user continues chatting on an `in_review` task. The `Notification` hook (`idle_prompt`) provides the idle status signal — it fires when Claude finishes and is waiting for user input.
+The `TaskCompleted` hook handles incremental progress sync so the TUI reflects task status changes immediately. Token extraction is deferred to the Stop hook to avoid redundant JSONL scans. The `Stop` hook acts as a final sweep — it's the only one that extracts token usage and detects PRs. The `UserPromptSubmit` hook provides instant resume detection when the user continues chatting on an `in_review` task.
 
 All claustre sessions set `CLAUSTRE_SESSION=1` in the environment (via `settings.local.json` and process env). Global hooks can check this to skip token-wasting work in managed sessions.
 
@@ -286,23 +281,9 @@ Auto-push triggers on:
 
 The push is spawned as a detached `claustre sync push` subprocess so it never blocks hooks (which have tight timeouts) or the TUI event loop. If the sync repo isn't initialized or the push fails, errors are logged silently.
 
-### RTK Integration
-
-The `[rtk]` section in `config.toml` controls [RTK](https://github.com/rtk-ai/rtk) integration. RTK is enabled by default. When enabled:
-- `claustre configure` checks that the `rtk` CLI is installed
-- If installed, runs `rtk init -g --auto-patch` to register RTK's hooks in `~/.claude/settings.json`
-- The TUI shows a warning banner if RTK is missing
-
-```toml
-[rtk]
-enabled = true    # default: true
-```
-
-To disable RTK checks, set `enabled = false`.
-
 ### Recommended Permissions (`claustre configure`)
 
-`claustre configure` is an onboarding wizard that checks prerequisites (git, claude, gh, and rtk if enabled) and aligns `~/.claude/settings.json` permissions with recommendations. It also runs on TUI startup as a sanity check — a warning banner appears in the title bar if permissions are misaligned or rtk is missing, and pressing `c` opens the configure overlay.
+`claustre configure` is an onboarding wizard that checks prerequisites (git, claude, gh) and aligns `~/.claude/settings.json` permissions with recommendations. It also runs on TUI startup as a sanity check — a warning banner appears in the title bar if permissions are misaligned, and pressing `c` opens the configure overlay.
 
 The recommended permissions are defined in `~/.claustre/config.toml` under `[permissions]` and can be customised:
 
@@ -358,7 +339,7 @@ Worktree config is assembled at session creation time in `session::write_merged_
 - `models.rs` -- `Project`, `Task`, `Session`, enums (`TaskStatus`, `TaskMode`, `ClaudeStatus`), `ProjectStats`
 - `queries.rs` -- all CRUD operations as `impl Store` methods
 
-Schema uses versioned migrations via `MIGRATIONS` array in `mod.rs`. A `schema_version` table tracks the current version. Currently five migrations (v1–v5): v1 defines the core schema, v2 adds `external_sessions`, v3 adds `tasks.branch`, v4 adds `tasks.ci_status`, v5 adds `tasks.review_loop`. To add a new migration, append a `Migration` to the `MIGRATIONS` array with the next version number.
+Schema uses versioned migrations via `MIGRATIONS` array in `mod.rs`. A `schema_version` table tracks the current version. Currently nine migrations (v1–v9): v1 defines the core schema, v2 adds `external_sessions`, v3 adds `tasks.branch`, v4 adds `tasks.ci_status`, v5 adds `tasks.review_loop`, v6 adds `tasks.base`, v7 adds `sessions.claude_session_id`, v8 adds `projects.is_git_linked`, v9 adds `tasks.is_draft`. To add a new migration, append a `Migration` to the `MIGRATIONS` array with the next version number.
 
 ### tui/
 

@@ -62,6 +62,7 @@ pub struct Theme {
     // ── Misc ──────────────────────────────────────────────────
     pub selection_indicator: Color,
     pub pr_link: Color,
+    pub pr_draft: Color,
     pub spinner: Color,
     pub rate_limit_warning: Color,
 }
@@ -112,6 +113,7 @@ impl Default for Theme {
 
             selection_indicator: Color::Cyan,
             pr_link: Color::Magenta,
+            pr_draft: Color::DarkGray,
             spinner: Color::Yellow,
             rate_limit_warning: Color::Red,
         }
@@ -261,6 +263,7 @@ pub struct ThemeConfig {
 
     pub selection_indicator: Option<String>,
     pub pr_link: Option<String>,
+    pub pr_draft: Option<String>,
     pub spinner: Option<String>,
     pub rate_limit_warning: Option<String>,
 }
@@ -363,6 +366,7 @@ impl ThemeConfig {
             self.selection_indicator.as_ref(),
         );
         apply(&mut t.pr_link, self.pr_link.as_ref());
+        apply(&mut t.pr_draft, self.pr_draft.as_ref());
         apply(&mut t.spinner, self.spinner.as_ref());
         apply(&mut t.rate_limit_warning, self.rate_limit_warning.as_ref());
 

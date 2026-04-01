@@ -449,9 +449,14 @@ fn draw_session_detail(frame: &mut Frame, app: &App, area: Rect) {
     if let Some(task) = &selected_task
         && let Some(ref url) = task.pr_url
     {
+        let (label, color) = if task.is_draft {
+            ("  PR (draft): ", app.theme.pr_draft)
+        } else {
+            ("  PR: ", app.theme.pr_link)
+        };
         lines.push(Line::from(vec![
-            Span::styled("  PR: ", Style::default().fg(app.theme.text_secondary)),
-            Span::styled(url, Style::default().fg(app.theme.pr_link)),
+            Span::styled(label, Style::default().fg(app.theme.text_secondary)),
+            Span::styled(url, Style::default().fg(color)),
         ]));
     }
 
@@ -545,7 +550,14 @@ fn draw_task_queue(frame: &mut Frame, app: &mut App, area: Rect) {
                 }
 
                 if task.pr_url.is_some() {
-                    spans.push(Span::styled("  PR", Style::default().fg(app.theme.pr_link)));
+                    if task.is_draft {
+                        spans.push(Span::styled(
+                            "  DRAFT",
+                            Style::default().fg(app.theme.pr_draft),
+                        ));
+                    } else {
+                        spans.push(Span::styled("  PR", Style::default().fg(app.theme.pr_link)));
+                    }
                 }
 
                 ListItem::new(Line::from(spans))

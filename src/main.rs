@@ -129,6 +129,9 @@ enum Commands {
         /// Force session to idle (used by the Notification hook on `idle_prompt`)
         #[arg(long)]
         set_idle: bool,
+        /// PR is a draft (detected by stop hook via `gh pr view --json isDraft`)
+        #[arg(long)]
+        is_draft: bool,
     },
     /// Run a session host (PTY owner + socket server, detached from TUI)
     SessionHost {
@@ -457,6 +460,7 @@ fn main() -> Result<()> {
             resumed,
             claude_session_id,
             set_idle,
+            is_draft,
         } => {
             let store = open_store()?;
 
@@ -482,6 +486,7 @@ fn main() -> Result<()> {
                     claude_session_id: claude_session_id.as_deref(),
                     progress,
                     set_idle,
+                    is_draft,
                 },
             )?;
 

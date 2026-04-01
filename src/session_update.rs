@@ -20,6 +20,8 @@ pub struct SessionUpdateArgs<'a> {
     pub progress: Option<Vec<store::ClaudeProgressItem>>,
     /// Force session to idle (from the Notification hook's `idle_prompt` event).
     pub set_idle: bool,
+    /// Whether the PR is a draft (from `gh pr view --json isDraft`).
+    pub is_draft: bool,
 }
 
 /// What happened as a result of the session update.
@@ -117,6 +119,7 @@ pub fn apply(store: &Store, args: &SessionUpdateArgs<'_>) -> Result<SessionUpdat
             Ok(SessionUpdateOutcome::WorkingNoPr)
         } else {
             store.update_task_pr_url(&task.id, url)?;
+            store.update_task_draft(&task.id, args.is_draft)?;
             store.update_task_status(&task.id, store::TaskStatus::InReview)?;
             store.update_session_status(args.session_id, store::ClaudeStatus::Done, "")?;
             Ok(SessionUpdateOutcome::PrDetected {
@@ -232,6 +235,7 @@ mod tests {
                 claude_session_id: None,
                 progress: None,
                 set_idle: false,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -272,6 +276,7 @@ mod tests {
                 claude_session_id: None,
                 progress: None,
                 set_idle: false,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -292,6 +297,7 @@ mod tests {
                 claude_session_id: None,
                 progress: None,
                 set_idle: false,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -327,6 +333,7 @@ mod tests {
                 claude_session_id: None,
                 progress: None,
                 set_idle: false,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -347,6 +354,7 @@ mod tests {
                 claude_session_id: None,
                 progress: None,
                 set_idle: false,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -368,6 +376,7 @@ mod tests {
                 claude_session_id: None,
                 progress: None,
                 set_idle: false,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -411,6 +420,7 @@ mod tests {
                 claude_session_id: None,
                 progress: None,
                 set_idle: false,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -458,6 +468,7 @@ mod tests {
                 claude_session_id: None,
                 progress: None,
                 set_idle: false,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -495,6 +506,7 @@ mod tests {
                 claude_session_id: None,
                 progress: None,
                 set_idle: false,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -534,6 +546,7 @@ mod tests {
                 claude_session_id: None,
                 progress: None,
                 set_idle: false,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -573,6 +586,7 @@ mod tests {
                 claude_session_id: None,
                 progress: None,
                 set_idle: false,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -608,6 +622,7 @@ mod tests {
                 claude_session_id: None,
                 progress: None,
                 set_idle: true,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -644,6 +659,7 @@ mod tests {
                 claude_session_id: None,
                 progress: None,
                 set_idle: false,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -664,6 +680,7 @@ mod tests {
                 claude_session_id: None,
                 progress: None,
                 set_idle: true,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -703,6 +720,7 @@ mod tests {
                 claude_session_id: None,
                 progress: None,
                 set_idle: true,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -737,6 +755,7 @@ mod tests {
                 claude_session_id: None,
                 progress: None,
                 set_idle: false,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -757,6 +776,7 @@ mod tests {
                 claude_session_id: None,
                 progress: None,
                 set_idle: false,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -777,6 +797,7 @@ mod tests {
                 claude_session_id: None,
                 progress: None,
                 set_idle: false,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -798,6 +819,7 @@ mod tests {
                 claude_session_id: None,
                 progress: None,
                 set_idle: true,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -842,6 +864,7 @@ mod tests {
                 claude_session_id: None,
                 progress: None,
                 set_idle: false,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -871,6 +894,7 @@ mod tests {
                 claude_session_id: None,
                 progress: None,
                 set_idle: false,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -902,6 +926,7 @@ mod tests {
                 claude_session_id: None,
                 progress: None,
                 set_idle: false,
+                is_draft: false,
             },
         );
         assert!(result.is_ok());
@@ -930,6 +955,7 @@ mod tests {
                 claude_session_id: Some("claude-xyz-123"),
                 progress: None,
                 set_idle: false,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -966,6 +992,7 @@ mod tests {
                 claude_session_id: None,
                 progress: Some(items),
                 set_idle: false,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -993,6 +1020,7 @@ mod tests {
                 claude_session_id: Some("sess-abc"),
                 progress: None,
                 set_idle: false,
+                is_draft: false,
             },
         )
         .unwrap();
@@ -1032,6 +1060,7 @@ mod tests {
                 claude_session_id: None,
                 progress: None,
                 set_idle: false,
+                is_draft: false,
             },
         )
         .unwrap();
