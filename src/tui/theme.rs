@@ -1,7 +1,7 @@
 use ratatui::style::{Color, Modifier, Style};
 use serde::Deserialize;
 
-use crate::store::{CiStatus, ClaudeStatus, TaskStatus};
+use crate::store::{ApprovalStatus, CiStatus, ClaudeStatus, TaskStatus};
 
 /// Semantic colour theme for the entire TUI.
 ///
@@ -28,6 +28,9 @@ pub struct Theme {
     pub status_ci_failed: Color,
     pub status_ci_running: Color,
     pub status_ci_passed: Color,
+    pub status_approval_pending: Color,
+    pub status_approval_approved: Color,
+    pub status_approval_changes_requested: Color,
     pub status_done: Color,
     pub status_error: Color,
     pub status_paused: Color,
@@ -86,6 +89,9 @@ impl Default for Theme {
             status_ci_failed: Color::LightRed,
             status_ci_running: Color::Yellow,
             status_ci_passed: Color::Green,
+            status_approval_pending: Color::DarkGray,
+            status_approval_approved: Color::Green,
+            status_approval_changes_requested: Color::Rgb(255, 165, 0),
             status_done: Color::Blue,
             status_error: Color::Red,
             status_paused: Color::Yellow,
@@ -153,6 +159,16 @@ impl Theme {
             CiStatus::Running => self.status_ci_running,
             CiStatus::Passed => self.status_ci_passed,
             CiStatus::Failed => self.status_ci_failed,
+        };
+        Style::default().fg(color)
+    }
+
+    /// Map an `ApprovalStatus` to its display style (foreground colour).
+    pub fn approval_status_style(&self, status: ApprovalStatus) -> Style {
+        let color = match status {
+            ApprovalStatus::Pending => self.status_approval_pending,
+            ApprovalStatus::Approved => self.status_approval_approved,
+            ApprovalStatus::ChangesRequested => self.status_approval_changes_requested,
         };
         Style::default().fg(color)
     }
@@ -236,6 +252,9 @@ pub struct ThemeConfig {
     pub status_ci_failed: Option<String>,
     pub status_ci_running: Option<String>,
     pub status_ci_passed: Option<String>,
+    pub status_approval_pending: Option<String>,
+    pub status_approval_approved: Option<String>,
+    pub status_approval_changes_requested: Option<String>,
     pub status_done: Option<String>,
     pub status_error: Option<String>,
     pub status_paused: Option<String>,
@@ -339,6 +358,18 @@ impl ThemeConfig {
         apply(&mut t.status_ci_failed, self.status_ci_failed.as_ref());
         apply(&mut t.status_ci_running, self.status_ci_running.as_ref());
         apply(&mut t.status_ci_passed, self.status_ci_passed.as_ref());
+        apply(
+            &mut t.status_approval_pending,
+            self.status_approval_pending.as_ref(),
+        );
+        apply(
+            &mut t.status_approval_approved,
+            self.status_approval_approved.as_ref(),
+        );
+        apply(
+            &mut t.status_approval_changes_requested,
+            self.status_approval_changes_requested.as_ref(),
+        );
         apply(&mut t.status_done, self.status_done.as_ref());
         apply(&mut t.status_error, self.status_error.as_ref());
         apply(&mut t.status_paused, self.status_paused.as_ref());

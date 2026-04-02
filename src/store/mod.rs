@@ -7,8 +7,8 @@ mod models;
 mod queries;
 
 pub use models::{
-    CiStatus, ClaudeProgressItem, ClaudeStatus, ExternalSession, Project, PushMode, RateLimitState,
-    Session, Subtask, Task, TaskMode, TaskStatus, TaskStatusCounts,
+    ApprovalStatus, CiStatus, ClaudeProgressItem, ClaudeStatus, ExternalSession, Project, PushMode,
+    RateLimitState, Session, Subtask, Task, TaskMode, TaskStatus, TaskStatusCounts,
 };
 pub use queries::ProjectStats;
 
@@ -163,6 +163,12 @@ static MIGRATIONS: &[Migration] = &[
         version: 9,
         sql: "
             ALTER TABLE tasks ADD COLUMN is_draft INTEGER NOT NULL DEFAULT 0;
+        ",
+    },
+    Migration {
+        version: 10,
+        sql: "
+            ALTER TABLE tasks ADD COLUMN approval_status TEXT;
         ",
     },
 ];
@@ -425,6 +431,8 @@ mod tests {
             "base",
             // Added by migration v9:
             "is_draft",
+            // Added by migration v10:
+            "approval_status",
         ];
         for col in &expected_task_columns {
             assert!(
@@ -541,9 +549,9 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        // tasks table should have 21 columns after all migrations
+        // tasks table should have 22 columns after all migrations
         assert_eq!(
-            col_count, 21,
+            col_count, 22,
             "tasks table column count changed — update TASK_COLUMNS and row_to_task"
         );
     }

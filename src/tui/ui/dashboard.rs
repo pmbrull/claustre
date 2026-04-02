@@ -549,6 +549,19 @@ fn draw_task_queue(frame: &mut Frame, app: &mut App, area: Rect) {
                     spans.push(Span::styled(format!("  {} CI", ci.symbol()), ci_style));
                 }
 
+                if let Some(approval) = task.approval_status {
+                    let approval_style = app.theme.approval_status_style(approval);
+                    let label = match approval {
+                        crate::store::ApprovalStatus::Pending => "Review",
+                        crate::store::ApprovalStatus::Approved => "Approved",
+                        crate::store::ApprovalStatus::ChangesRequested => "Changes",
+                    };
+                    spans.push(Span::styled(
+                        format!("  {} {label}", approval.symbol()),
+                        approval_style,
+                    ));
+                }
+
                 if task.pr_url.is_some() {
                     if task.is_draft {
                         spans.push(Span::styled(
