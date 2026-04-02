@@ -163,6 +163,11 @@ enum PrPollResult {
     },
     /// PR draft status changed — update the `is_draft` field.
     DraftStatusChanged { task_id: String, is_draft: bool },
+    /// PR approval status changed — update the `approval_status` field.
+    ApprovalStatusChanged {
+        task_id: String,
+        approval_status: crate::store::ApprovalStatus,
+    },
 }
 
 /// Result from a background git diff --stat check.
@@ -641,10 +646,11 @@ fn parse_git_diff_stat(worktree_path: &str, default_branch: &str) -> Option<(i64
     Some((files, added, removed))
 }
 
-/// Result of checking a PR's status, including draft state.
+/// Result of checking a PR's status, including draft and approval state.
 struct PrCheckResult {
     status: PrStatus,
     is_draft: bool,
+    approval: Option<crate::store::ApprovalStatus>,
 }
 
 fn check_pr_status(pr_url: &str) -> PrCheckResult {
@@ -654,38 +660,53 @@ fn check_pr_status(pr_url: &str) -> PrCheckResult {
             "view",
             pr_url,
             "--json",
-            "state,mergeable,statusCheckRollup,isDraft",
+            "state,mergeable,statusCheckRollup,isDraft,reviewDecision",
         ])
         .output()
     else {
         return PrCheckResult {
             status: PrStatus::Open,
             is_draft: false,
+            approval: None,
         };
     };
     if !output.status.success() {
         return PrCheckResult {
             status: PrStatus::Open,
             is_draft: false,
+            approval: None,
         };
     }
     let raw = String::from_utf8_lossy(&output.stdout);
 
-    // Parse JSON: {"state":"OPEN","mergeable":"CONFLICTING","statusCheckRollup":[...],"isDraft":false}
     let Ok(json) = serde_json::from_str::<serde_json::Value>(raw.trim()) else {
         return PrCheckResult {
             status: PrStatus::Open,
             is_draft: false,
+            approval: None,
         };
     };
 
     let is_draft = json["isDraft"].as_bool().unwrap_or(false);
+
+    // Parse reviewDecision: APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED, or empty
+    let approval = match json["reviewDecision"].as_str().unwrap_or("") {
+        s if s.eq_ignore_ascii_case("APPROVED") => Some(crate::store::ApprovalStatus::Approved),
+        s if s.eq_ignore_ascii_case("CHANGES_REQUESTED") => {
+            Some(crate::store::ApprovalStatus::ChangesRequested)
+        }
+        s if s.eq_ignore_ascii_case("REVIEW_REQUIRED") => {
+            Some(crate::store::ApprovalStatus::Pending)
+        }
+        _ => None,
+    };
 
     let state = json["state"].as_str().unwrap_or("");
     if state.eq_ignore_ascii_case("MERGED") {
         return PrCheckResult {
             status: PrStatus::Merged,
             is_draft,
+            approval,
         };
     }
 
@@ -694,6 +715,7 @@ fn check_pr_status(pr_url: &str) -> PrCheckResult {
         return PrCheckResult {
             status: PrStatus::Conflicting,
             is_draft,
+            approval,
         };
     }
 
@@ -701,7 +723,6 @@ fn check_pr_status(pr_url: &str) -> PrCheckResult {
     if let Some(checks) = json["statusCheckRollup"].as_array()
         && !checks.is_empty()
     {
-        // Any completed check with FAILURE/ERROR conclusion means CI failed
         let has_failure = checks.iter().any(|check| {
             let conclusion = check["conclusion"].as_str().unwrap_or("");
             conclusion.eq_ignore_ascii_case("FAILURE") || conclusion.eq_ignore_ascii_case("ERROR")
@@ -710,10 +731,10 @@ fn check_pr_status(pr_url: &str) -> PrCheckResult {
             return PrCheckResult {
                 status: PrStatus::CiFailed,
                 is_draft,
+                approval,
             };
         }
 
-        // Check if all checks have completed (non-empty conclusion)
         let all_done = checks.iter().all(|check| {
             let conclusion = check["conclusion"].as_str().unwrap_or("");
             !conclusion.is_empty()
@@ -726,12 +747,14 @@ fn check_pr_status(pr_url: &str) -> PrCheckResult {
                 PrStatus::CiRunning
             },
             is_draft,
+            approval,
         };
     }
 
     PrCheckResult {
         status: PrStatus::Open,
         is_draft,
+        approval,
     }
 }
 

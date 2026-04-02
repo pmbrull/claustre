@@ -726,6 +726,10 @@ function createTaskElement(task) {
     ? `<span class="ci-badge ci-${task.ci_status}">${task.ci_status === "running" ? "\u27f3" : task.ci_status === "passed" ? "\u2714" : "\u2718"} CI</span>`
     : "";
 
+  const approvalHtml = task.approval_status
+    ? `<span class="approval-badge approval-${task.approval_status}">${task.approval_status === "approved" ? "\u2714" : task.approval_status === "changes_requested" ? "\u25b3" : "\u25cb"} ${task.approval_status === "approved" ? "Approved" : task.approval_status === "changes_requested" ? "Changes" : "Review"}</span>`
+    : "";
+
   div.innerHTML = `
     <span class="task-status-icon">${cfg.symbol}</span>
     <div class="task-info">
@@ -734,6 +738,7 @@ function createTaskElement(task) {
         ${tokenStr ? `<span class="token-display">${tokenStr}</span>` : ""}
         ${task.pr_url ? '<span>PR</span>' : ""}
         ${ciHtml}
+        ${approvalHtml}
       </div>
     </div>
     <div class="task-badges">

@@ -1340,6 +1340,16 @@ html, body {
 .ci-passed { color: var(--success); }
 .ci-failed { color: var(--error); }
 
+/* ===== Approval Status ===== */
+.approval-badge {
+  font-size: 10px;
+  font-family: var(--font-mono);
+}
+
+.approval-pending { color: var(--text-dim); }
+.approval-approved { color: var(--success); }
+.approval-changes_requested { color: var(--warning); }
+
 /* ===== Scrollbar ===== */
 ::-webkit-scrollbar {
   width: 6px;

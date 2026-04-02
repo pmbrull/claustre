@@ -6,7 +6,7 @@ use tracing::warn;
 use uuid::Uuid;
 
 use crate::store::Store;
-use crate::store::models::{CiStatus, PushMode, Task, TaskMode, TaskStatus};
+use crate::store::models::{ApprovalStatus, CiStatus, PushMode, Task, TaskMode, TaskStatus};
 
 use super::optional;
 
@@ -17,7 +17,7 @@ pub(super) const TASK_COLUMNS: &str = "\
     id, project_id, title, description, status, mode, session_id, \
     created_at, updated_at, started_at, completed_at, \
     input_tokens, output_tokens, sort_order, pr_url, \
-    branch, push_mode, ci_status, review_loop, base, is_draft";
+    branch, push_mode, ci_status, review_loop, base, is_draft, approval_status";
 
 impl Store {
     #[expect(
@@ -129,6 +129,7 @@ impl Store {
         let mode_str: String = row.get(5)?;
         let push_mode_str: String = row.get(16)?;
         let ci_status_str: Option<String> = row.get(17)?;
+        let approval_status_str: Option<String> = row.get(21)?;
         let id: String = row.get(0)?;
         Ok(Task {
             status: status_str.parse().unwrap_or_else(|_| {
@@ -146,6 +147,11 @@ impl Store {
             ci_status: ci_status_str.and_then(|s| {
                 s.parse::<CiStatus>().map_err(|_| {
                     warn!(task_id = %id, raw = %s, "unknown CI status in DB, defaulting to None");
+                }).ok()
+            }),
+            approval_status: approval_status_str.and_then(|s| {
+                s.parse::<ApprovalStatus>().map_err(|_| {
+                    warn!(task_id = %id, raw = %s, "unknown approval status in DB, defaulting to None");
                 }).ok()
             }),
             id,
@@ -197,6 +203,19 @@ impl Store {
         let val = ci_status.map(|s| s.as_str().to_string());
         self.conn.execute(
             "UPDATE tasks SET ci_status = ?1 WHERE id = ?2",
+            params![val, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_task_approval_status(
+        &self,
+        id: &str,
+        approval_status: Option<ApprovalStatus>,
+    ) -> Result<()> {
+        let val = approval_status.map(|s| s.as_str().to_string());
+        self.conn.execute(
+            "UPDATE tasks SET approval_status = ?1 WHERE id = ?2",
             params![val, id],
         )?;
         Ok(())

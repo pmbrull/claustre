@@ -155,6 +155,7 @@ impl App {
                     t.status,
                     t.ci_status,
                     t.is_draft,
+                    t.approval_status,
                 ))
             })
             .collect();
@@ -168,8 +169,16 @@ impl App {
         let tx = self.pr_poll_tx.clone();
 
         std::thread::spawn(move || {
-            for (task_id, session_id, pr_url, title, task_status, current_ci, current_draft) in
-                check_list
+            for (
+                task_id,
+                session_id,
+                pr_url,
+                title,
+                task_status,
+                current_ci,
+                current_draft,
+                current_approval,
+            ) in check_list
             {
                 let pr_check = check_pr_status(&pr_url);
 
@@ -178,6 +187,16 @@ impl App {
                     let _ = tx.send(PrPollResult::DraftStatusChanged {
                         task_id: task_id.clone(),
                         is_draft: pr_check.is_draft,
+                    });
+                }
+
+                // Send approval status update if it changed
+                if let Some(approval) = pr_check.approval
+                    && Some(approval) != current_approval
+                {
+                    let _ = tx.send(PrPollResult::ApprovalStatusChanged {
+                        task_id: task_id.clone(),
+                        approval_status: approval,
                     });
                 }
 
@@ -341,6 +360,13 @@ impl App {
                 }
                 PrPollResult::DraftStatusChanged { task_id, is_draft } => {
                     self.store.update_task_draft(&task_id, is_draft)?;
+                }
+                PrPollResult::ApprovalStatusChanged {
+                    task_id,
+                    approval_status,
+                } => {
+                    self.store
+                        .update_task_approval_status(&task_id, Some(approval_status))?;
                 }
             }
         }

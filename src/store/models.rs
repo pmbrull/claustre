@@ -278,6 +278,51 @@ impl FromStr for CiStatus {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalStatus {
+    Pending,
+    Approved,
+    ChangesRequested,
+}
+
+impl ApprovalStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Approved => "approved",
+            Self::ChangesRequested => "changes_requested",
+        }
+    }
+
+    pub fn symbol(&self) -> &'static str {
+        match self {
+            Self::Pending => "○",
+            Self::Approved => "✓",
+            Self::ChangesRequested => "△",
+        }
+    }
+}
+
+impl fmt::Display for ApprovalStatus {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for ApprovalStatus {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "pending" => Ok(Self::Pending),
+            "approved" => Ok(Self::Approved),
+            "changes_requested" => Ok(Self::ChangesRequested),
+            _ => Err(format!("unknown approval status: {s}")),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Task {
     pub id: String,
@@ -301,6 +346,7 @@ pub struct Task {
     pub ci_status: Option<CiStatus>,
     pub review_loop: bool,
     pub is_draft: bool,
+    pub approval_status: Option<ApprovalStatus>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -674,6 +720,31 @@ mod tests {
         assert_eq!(CiStatus::Running.symbol(), "\u{27f3}");
         assert_eq!(CiStatus::Passed.symbol(), "\u{2713}");
         assert_eq!(CiStatus::Failed.symbol(), "\u{2717}");
+    }
+
+    #[test]
+    fn approval_status_round_trip() {
+        for status in [
+            ApprovalStatus::Pending,
+            ApprovalStatus::Approved,
+            ApprovalStatus::ChangesRequested,
+        ] {
+            assert_eq!(status.as_str().parse::<ApprovalStatus>().unwrap(), status);
+            assert_eq!(status.to_string(), status.as_str());
+        }
+    }
+
+    #[test]
+    fn approval_status_unknown_returns_error() {
+        assert!("nonsense".parse::<ApprovalStatus>().is_err());
+        assert!("".parse::<ApprovalStatus>().is_err());
+    }
+
+    #[test]
+    fn approval_status_symbols() {
+        assert_eq!(ApprovalStatus::Pending.symbol(), "\u{25cb}");
+        assert_eq!(ApprovalStatus::Approved.symbol(), "\u{2713}");
+        assert_eq!(ApprovalStatus::ChangesRequested.symbol(), "\u{25b3}");
     }
 
     #[test]
