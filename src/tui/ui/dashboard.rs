@@ -187,7 +187,7 @@ fn draw_active_impl(frame: &mut Frame, app: &mut App, size: Rect) {
     );
 }
 
-fn draw_projects(frame: &mut Frame, app: &App, area: Rect) {
+fn draw_projects(frame: &mut Frame, app: &mut App, area: Rect) {
     let focused = app.focus == Focus::Projects;
     let border_style = if focused {
         app.theme.focused_border()
@@ -304,8 +304,9 @@ fn draw_projects(frame: &mut Frame, app: &App, area: Rect) {
         })
         .collect();
 
+    app.project_list_state.select(Some(app.project_index));
     let list = List::new(items).block(block);
-    frame.render_widget(list, area);
+    frame.render_stateful_widget(list, area, &mut app.project_list_state);
 }
 
 fn draw_session_detail(frame: &mut Frame, app: &App, area: Rect) {

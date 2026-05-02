@@ -209,6 +209,9 @@ pub(crate) struct App {
     // Scroll state for task list (used by ratatui's stateful List widget)
     pub task_list_state: ListState,
 
+    // Scroll state for project list (used by ratatui's stateful List widget)
+    pub project_list_state: ListState,
+
     // Input buffer for new task creation
     pub input_buffer: String,
     // Cursor byte-offset within input_buffer (clamped to buf.len())
