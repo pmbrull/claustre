@@ -163,6 +163,7 @@ impl App {
             project_index: 0,
             task_index: 0,
             task_list_state: ListState::default(),
+            project_list_state: ListState::default(),
             input_buffer: String::new(),
             input_cursor: 0,
             new_task_field: 0,
